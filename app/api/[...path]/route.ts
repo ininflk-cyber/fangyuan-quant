@@ -1,0 +1,41 @@
+import { owner, listCatalog, importStock, syncStock, runTraining, getExperiment, listExperiments, runPrediction, runBacktest, health, dataDetail, logs } from "../../../lib/server";
+export const dynamic = "force-dynamic";
+
+async function handle(request: Request) {
+  try {
+    const url = new URL(request.url), path = url.pathname.replace(/^\/api\//, "");
+    const user = owner(request);
+    let result: unknown;
+    if (request.method === "GET") {
+      if (path === "health") result = await health(user);
+      else if (path === "catalog") result = await listCatalog();
+      else if (path === "logs") result = await logs();
+      else if (path === "experiments") result = await listExperiments(user);
+      else if (path.startsWith("experiments/")) { const exp = await getExperiment(path.split("/")[1], user); const { artifact, ...safe } = exp; result = safe; }
+      else if (path === "data") result = await dataDetail(url.searchParams.get("symbol") || "sh600519");
+      else if (path === "export") {
+        const data = await dataDetail(url.searchParams.get("symbol") || "sh600519");
+        const csv = "\ufeff日期,开盘,收盘,最高,最低,成交量\n" + data.bars.map((b: import("../../../lib/engine").Bar) => [b.date, b.open, b.close, b.high, b.low, b.volume].join(",")).join("\n");
+        return new Response(csv, { headers: { "Content-Type": "text/csv; charset=utf-8", "Content-Disposition": `attachment; filename="${data.meta.symbol}_hfq.csv"`, "Cache-Control": "no-store" } });
+      } else return Response.json({ error: "接口不存在" }, { status: 404 });
+    } else {
+      const text = await request.text();
+      if (text.length > 2_000_000) throw new Error("单次请求过大，请按股票分别导入");
+      const body = JSON.parse(text || "{}");
+      if (path === "data/import") result = await importStock(body);
+      else if (path === "data/sync") result = await syncStock(body);
+      else if (path === "models/train") result = await runTraining(body, user);
+      else if (path.startsWith("models/") && path.endsWith("/predict")) result = await runPrediction(path.split("/")[1], user);
+      else if (path === "backtests/run") result = await runBacktest(body, user);
+      else if (path === "backtests/optimize") result = await runBacktest(body, user, true);
+      else return Response.json({ error: "接口不存在" }, { status: 404 });
+    }
+    return Response.json(result, { headers: { "Cache-Control": "no-store" } });
+  } catch (e: any) {
+    const message = e instanceof Error ? e.message : "请求失败，请稍后再试";
+    console.error("Research API:", message);
+    return Response.json({ error: message }, { status: message.includes("登录") ? 401 : 400, headers: { "Cache-Control": "no-store" } });
+  }
+}
+export const GET = handle;
+export const POST = handle;
