@@ -116,8 +116,7 @@ function configure(request: unknown) {
 
 async function executor(path: string, config?: ResearchConfig): Promise<Response> {
   if (!executorAvailable()) throw new Error("此环境提供历史快照。请启动本机研究服务运行或读取逐笔明细");
-  try {
-    return await fetch(env.QUANT_RESEARCH_URL + path, {
+  const request = () => fetch(env.QUANT_RESEARCH_URL + path, {
       method: config ? "POST" : "GET",
       headers: {
         Authorization: `Bearer ${env.QUANT_RESEARCH_TOKEN}`,
@@ -126,6 +125,14 @@ async function executor(path: string, config?: ResearchConfig): Promise<Response
       body: config ? JSON.stringify(config) : undefined,
       signal: AbortSignal.timeout(12_000),
     });
+  try {
+    try {
+      return await request();
+    } catch (error) {
+      // workerd can lose a reused loopback connection before any response headers arrive.
+      if (config || !(error instanceof Error) || !("retryable" in error && error.retryable)) throw error;
+      return await request();
+    }
   } catch (error) {
     console.error("Local research executor transport:", error);
     throw new Error("本机研究服务暂不可达，请检查启动终端后重试");
