@@ -1,4 +1,4 @@
-import { sqliteTable, text, integer } from "drizzle-orm/sqlite-core";
+import { sqliteTable, text, integer, index } from "drizzle-orm/sqlite-core";
 
 export const stocks = sqliteTable("stocks", {
   symbol: text("symbol").primaryKey(),
@@ -23,6 +23,12 @@ export const experiments = sqliteTable("experiments", {
   artifact: text("artifact").notNull(),
   datasetVersion: text("dataset_version").notNull(),
   createdAt: text("created_at").notNull(),
+}, table => [index("experiments_owner_created_id").on(table.ownerId, table.createdAt, table.id)]);
+
+export const researchRuns = sqliteTable("research_runs", {
+  experimentId: text("experiment_id").primaryKey().references(() => experiments.id, { onDelete: "cascade" }),
+  status: text("status").notNull(),
+  updatedAt: text("updated_at").notNull(),
 });
 
 export const syncLogs = sqliteTable("sync_logs", {
@@ -30,5 +36,15 @@ export const syncLogs = sqliteTable("sync_logs", {
   symbol: text("symbol").notNull(),
   status: text("status").notNull(),
   message: text("message").notNull(),
+  createdAt: text("created_at").notNull(),
+});
+
+export const marketJobs = sqliteTable("market_jobs", {
+  id: text("id").primaryKey(),
+  ownerId: text("owner_id").notNull(),
+  mode: text("mode").notNull(),
+  items: text("items").notNull(),
+  lease: text("lease").notNull(),
+  updatedAt: text("updated_at").notNull(),
   createdAt: text("created_at").notNull(),
 });

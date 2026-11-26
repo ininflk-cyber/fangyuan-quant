@@ -1,7 +1,9 @@
 """Local end-to-end API checks; never connects to production or to a broker."""
-import json, pathlib, urllib.request, urllib.error
+import argparse, json, pathlib, urllib.request, urllib.error
 ROOT = pathlib.Path(__file__).resolve().parents[1]
-BASE = 'http://127.0.0.1:5173/api/'
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("--port", type=int, default=5173)
+BASE = f"http://127.0.0.1:{parser.parse_args().port}/api/"
 def request(path, payload=None):
     req=urllib.request.Request(BASE+path, data=json.dumps(payload).encode() if payload is not None else None, headers={'Content-Type':'application/json'})
     try:
@@ -21,7 +23,7 @@ details=ok('data?symbol=sh600036')
 assert details['meta']['version']==stock['version']
 assert details['bars']==seed['bars']
 catalog=ok('catalog')
-assert len(catalog['stocks'])==60
+assert catalog['snapshotCount']>=60 and len(catalog['stocks'])>=catalog['snapshotCount']
 assert next(x for x in catalog['stocks'] if x['symbol']=='sh600036')['close']==seed['bars'][-1]['close']
 assert ok('health')['rows']>=len(seed['bars'])
 models={}

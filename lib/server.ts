@@ -1,6 +1,12 @@
 import { env } from "cloudflare:workers";
 import { backtest, optimize, trainModel, features, predict, validateBars, indicators, type Bar, type BacktestConfig, type TrainConfig } from "./engine";
 import catalog from "./catalog.json";
+import expanded from "./expanded-snapshots.json";
+import securityDirectory from "./security-directory.json";
+import { calendarReview } from "./market-calendar";
+
+export const stockSnapshots = [...catalog, ...expanded.rows];
+const securities = new Map(securityDirectory.rows.map(row=>[row[0],row]));
 
 function database() { if (!env.DB) throw new Error("数据库尚未连接，请检查部署绑定或先应用本地迁移"); return env.DB; }
 function validDay(value: string) { return /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(value)) && new Date(value).toISOString().slice(0,10) === value; }
@@ -28,12 +34,15 @@ export async function getStock(symbol: string) {
   if (!row) throw new Error("这只股票尚未入库，请先载入项目数据或抓取行情");
   return { ...row, bars: JSON.parse(row.bars) as Bar[] };
 }
-async function saveStock(symbol: string, name: string, bars: Bar[], source: string) {
+async function saveStock(symbol: string, name: string, bars: Bar[], source: string, expected?: string | null) {
   bars = validateBars(bars);
+  const calendar = calendarReview(bars);
+  if (calendar.unexpected.length) throw new Error(`日线日期与交易日参考不符：${calendar.unexpected.slice(0,3).join("、")}`);
   if (bars.some(b => b.date >= shanghaiDay())) throw new Error("只接受上海日期昨日及更早的完整日线，避免使用未完成行情");
   const value = JSON.stringify(bars), version = await digest(value), now = new Date().toISOString();
-  await database().prepare("INSERT INTO stocks (symbol,name,bars,rows,start,end,version,source,updated_at) VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT(symbol) DO UPDATE SET name=excluded.name,bars=excluded.bars,rows=excluded.rows,start=excluded.start,end=excluded.end,version=excluded.version,source=excluded.source,updated_at=excluded.updated_at")
-    .bind(symbol, name.slice(0, 40), value, bars.length, bars[0].date, bars.at(-1)!.date, version, source, now).run();
+  const result = await database().prepare("INSERT INTO stocks (symbol,name,bars,rows,start,end,version,source,updated_at) VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT(symbol) DO UPDATE SET name=excluded.name,bars=excluded.bars,rows=excluded.rows,start=excluded.start,end=excluded.end,version=excluded.version,source=excluded.source,updated_at=excluded.updated_at WHERE ?=1 OR stocks.version=?")
+    .bind(symbol, name.slice(0, 40), value, bars.length, bars[0].date, bars.at(-1)!.date, version, source, now, expected === undefined ? 1 : 0, expected ?? null).run();
+  if (!result.meta.changes) throw new Error("此股票已有并发写入，请重新读取后再试");
   return { symbol, name, rows: bars.length, start: bars[0].date, end: bars.at(-1)!.date, version, source, updated_at: now };
 }
 async function syncLog(symbol: string, status: string, message: string) {
@@ -41,12 +50,12 @@ async function syncLog(symbol: string, status: string, message: string) {
 }
 export async function listCatalog() {
   const stored = (await database().prepare("SELECT symbol,name,rows,start,end,version,source,updated_at,json_extract(bars,'$[#-1].close') AS close,(1.0 * json_extract(bars,'$[#-1].close') / json_extract(bars,'$[#-2].close') - 1) AS change FROM stocks ORDER BY symbol").all<any>()).results;
-  const combined = new Map(catalog.map(c => [c.symbol, { ...c, stored: false, source: "项目历史快照" }]));
+  const combined = new Map(stockSnapshots.map(c => [c.symbol, { ...c, stored: false, source: "项目历史快照" }]));
   for (const s of stored) combined.set(s.symbol, { ...s, stored: true } as any);
-  return { stocks: [...combined.values()], storedCount: stored.length, storedRows: stored.reduce((s, x) => s + x.rows, 0), snapshotCount: catalog.length };
+  return { stocks: [...combined.values()], storedCount: stored.length, storedRows: stored.reduce((s, x) => s + x.rows, 0), snapshotCount: stockSnapshots.length };
 }
 export async function importStock(body: any) {
-  const symbol = normalizeSymbol(body.symbol), name = String(body.name || catalog.find(c => c.symbol === symbol)?.name || symbol);
+  const symbol = normalizeSymbol(body.symbol), name = String(body.name || stockSnapshots.find(c => c.symbol === symbol)?.name || symbol);
   const source = body.source === "project" ? "工作坊项目历史快照 · 腾讯后复权" : "用户导入CSV · 需确认后复权口径";
   // 每次导入替换该股票的完整数据集；不将不同复权口径盲目拼接。
   const result = await saveStock(symbol, name, body.bars, source);
@@ -67,6 +76,19 @@ async function fetchWindow(symbol: string, start: string, end: string) {
   const name = item.qt?.[symbol]?.[1];
   return { bars, name: typeof name === "string" && !name.includes("\ufffd") ? name : undefined };
 }
+async function fetchSina(symbol: string, start: string, end: string) {
+  const base = env.QUANT_RESEARCH_URL || "";
+  if (!/^http:\/\/127\.0\.0\.1:\d{1,5}$/.test(base) || !env.QUANT_RESEARCH_TOKEN) {
+    throw new Error("请先启动本机 AKShare 日线服务");
+  }
+  const query = new URLSearchParams({symbol,start,end});
+  const reply = await fetch(`${base}/market/history?${query}`, {
+    headers:{Authorization:`Bearer ${env.QUANT_RESEARCH_TOKEN}`}, signal:AbortSignal.timeout(45_000),
+  });
+  const data = await reply.json<{bars?:Bar[];error?:string}>();
+  if (!reply.ok || !data.bars?.length) throw new Error(data.error || "新浪日线没有返回完整行情");
+  return { bars:data.bars, name:securities.get(symbol)?.[1] };
+}
 export async function syncStock(body: any) {
   const symbol = normalizeSymbol(body.symbol); let old: any = null;
   try { old = await getStock(symbol); } catch { /* first acquisition */ }
@@ -77,25 +99,53 @@ export async function syncStock(body: any) {
     const full = body.full === true || !old;
     if (!full && old && old.source.startsWith("用户导入")) throw new Error("当前股票来自自定义CSV，不能直接合并行情；请全量抓取确认后复权口径");
     if (full && old && !body.start) start = old.start;
+    const listed = securities.get(symbol)?.[3];
+    if (full && listed && validDay(listed) && start < listed) start = listed;
     const windows: [string, string][] = []; let cursor = start;
     while (cursor < end) {
       const year = Number(cursor.slice(0, 4)); const boundary = `${year + 2}-01-01`; const until = boundary < end ? boundary : end;
       windows.push([cursor, until]); cursor = until;
       if (windows.length > 10) throw new Error("单次最多抓取20年数据");
     }
-    const fetched: Bar[] = []; let name = (old?.name && !old.name.includes("\ufffd") ? old.name : null) || body.name || catalog.find(c => c.symbol === symbol)?.name || symbol;
-    for (const [from, until] of windows) { const result = await fetchWindow(symbol, from, until); fetched.push(...result.bars); if (result.name) name = result.name; }
-    if (!fetched.length) throw new Error("未获得新的完整日线，原数据保持不变");
+    const fetched = new Map<string, Bar>(); let name = securities.get(symbol)?.[1] || old?.name || stockSnapshots.find(c => c.symbol === symbol)?.name || symbol;
+    let source = "腾讯历史行情 · 后复权";
+    let chunks: { bars:Bar[]; name?:string }[] = [];
+    if (old?.source?.startsWith("AKShare")) {
+      chunks = [await fetchSina(symbol,start,end)];
+      source = "AKShare 新浪日线 · 后复权";
+    } else {
+      try {
+        for (const [from,until] of windows) chunks.push(await fetchWindow(symbol,from,until));
+      } catch (error) {
+        if (!full) throw new Error(`现有腾讯同口径更新未完成。${error instanceof Error?error.message:""} 可选择全量重抓。`);
+        try {
+          chunks = [await fetchSina(symbol,start,end)];
+          source = "AKShare 新浪日线 · 后复权";
+        } catch (fallback) {
+          throw new Error(`两路历史源暂未完成采集。腾讯：${error instanceof Error?error.message:"请求失败"}。新浪：${fallback instanceof Error?fallback.message:"请求失败"}`);
+        }
+      }
+    }
+    for (const result of chunks) {
+      for (const bar of result.bars) {
+        const previous = fetched.get(bar.date);
+        if (previous && JSON.stringify(previous) !== JSON.stringify(bar)) throw new Error("行情分段的同日记录不一致，请重试");
+        fetched.set(bar.date, bar);
+      }
+      if (result.name) name = result.name;
+    }
+    if (!fetched.size) throw new Error("未获得完整日线");
     if (!full && old) {
       const overlap = new Map(old.bars.map((b: Bar) => [b.date, b]));
-      for (const b of fetched) {
+      if (![...fetched.keys()].some(date => overlap.has(date))) throw new Error("新旧日线缺少重叠记录，请扩大区间或执行全量抓取");
+      for (const b of fetched.values()) {
         const prior = overlap.get(b.date) as Bar | undefined;
         if (prior && ["open", "close", "high", "low"].some(k => Math.abs(b[k as keyof Bar] as number / (prior[k as keyof Bar] as number) - 1) > .0001)) throw new Error("历史复权价格发生修订，请选择全量重抓；本次未混合写入");
       }
     }
     const merged = new Map<string, Bar>((full ? [] : old.bars).map((b: Bar) => [b.date, b]));
-    for (const b of fetched) merged.set(b.date, b);
-    const result = await saveStock(symbol, name, [...merged.values()], "腾讯历史行情 · 后复权");
+    for (const b of fetched.values()) merged.set(b.date, b);
+    const result = await saveStock(symbol, name, [...merged.values()], source, old?.version ?? null);
     await syncLog(symbol, "success", `${full ? "全量抓取" : "增量更新"}完成，${result.rows}条，最新${result.end}`);
     return result;
   } catch (e: any) { await syncLog(symbol, "error", e.message); throw e; }
@@ -133,12 +183,49 @@ export async function getExperiment(id: string, user: string) {
   if (!row) throw new Error("实验不存在或不属于当前账户");
   return { ...row, config: JSON.parse(row.config), result: JSON.parse(row.result), artifact: JSON.parse(row.artifact) };
 }
+// Project only the summary in SQLite. Full curves and estimators stay in D1 until the user opens a run.
+const experimentSummary = `SELECT id,kind,name,symbol,config,dataset_version,created_at,
+  CASE kind
+    WHEN 'model' THEN json_object('metrics',json_extract(result,'$.metrics'),'forecast',json_extract(result,'$.forecast'),'split',json_extract(result,'$.split'))
+    WHEN 'optimize' THEN json_object('metrics',json_extract(result,'$.test.metrics'),'chosen',json_extract(result,'$.chosen'))
+    WHEN 'research' THEN json_object('metrics',json_extract(result,'$.metrics'),'status',json_extract(result,'$.status'))
+    ELSE json_object('metrics',json_extract(result,'$.metrics')) END AS result
+  FROM experiments WHERE owner_id=?`;
+
+function parseSummary(row: {config:string;result:string;id:string;created_at:string}) {
+  return { ...row, config: JSON.parse(row.config), result: JSON.parse(row.result) };
+}
+
 export async function listExperiments(user: string) {
-  const rows = (await database().prepare("SELECT id,kind,name,symbol,config,result,dataset_version,created_at FROM experiments WHERE owner_id=? ORDER BY created_at DESC LIMIT 60").bind(user).all<any>()).results;
-  return rows.map(r => {
-    const result = JSON.parse(r.result), config = JSON.parse(r.config);
-    return { ...r, config, result: r.kind === "model" ? { metrics: result.metrics, forecast: result.forecast, split: result.split } : r.kind === "optimize" ? { metrics: result.test.metrics, chosen: result.chosen } : { metrics: result.metrics } };
-  });
+  const query = experimentSummary + " ORDER BY created_at DESC,id DESC LIMIT 60";
+  const {results} = await database().prepare(query).bind(user).all<any>();
+  return results.map(parseSummary);
+}
+
+export async function experimentArchive(user: string, args: URLSearchParams) {
+  const filters: string[] = [];
+  const values: string[] = [user];
+  const kind = args.get("kind") || "all";
+  const keyword = (args.get("q") || "").trim().toLowerCase();
+  if (!["all","backtest","optimize","research","model"].includes(kind) || keyword.length > 100)
+    throw new Error("实验搜索条件无效");
+  if (kind !== "all") { filters.push("kind=?"); values.push(kind); }
+  if (keyword) {
+    filters.push("instr(lower(name || ' ' || symbol || ' ' || id),?)>0");
+    values.push(keyword);
+  }
+  const after = args.get("after"), id = args.get("id");
+  if (after !== null || id !== null) {
+    if (!after || !id || after.length > 32 || id.length > 128) throw new Error("实验翻页位置无效");
+    filters.push("(created_at,id)<(?,?)");
+    values.push(after,id);
+  }
+  const where = filters.map(clause => " AND " + clause).join("");
+  const {results} = await database().prepare(experimentSummary + where +
+    " ORDER BY created_at DESC,id DESC LIMIT 21").bind(...values).all<any>();
+  const rows = results.slice(0,20).map(parseSummary);
+  const last = rows.at(-1);
+  return {rows,next: results.length > 20 && last ? {after:last.created_at,id:last.id} : null};
 }
 export async function runPrediction(id: string, user: string) {
   const exp = await getExperiment(id, user); if (exp.kind !== "model") throw new Error("请选择已训练模型");
@@ -165,6 +252,7 @@ export async function health(user: string) {
 }
 export async function dataDetail(symbol: string) {
   const stock = await getStock(symbol); const { bars, ...meta } = stock;
-  return { meta, bars, indicators: indicators(bars), quality: { missing: 0, duplicateDates: 0, invalidRows: 0, checks: ["日期唯一", "价格为正", "最高最低价逻辑", "成交量非负"], note: "记录级检查通过，日期缺口尚需交易日历核验" } };
+  const calendar = calendarReview(bars);
+  return { meta, bars, indicators: indicators(bars), quality: { missing: 0, duplicateDates: 0, invalidRows: 0, calendar, checks: ["日期唯一", "价格为正", "最高最低价逻辑", "成交量非负"], note: `覆盖区间内有 ${calendar.missingCount} 个参考交易日缺价，可能涉及停牌或源数据缺口。${calendar.partial ? "部分日期超出日历参考区间。" : ""}` } };
 }
 export async function logs() { return (await database().prepare("SELECT * FROM sync_logs ORDER BY created_at DESC LIMIT 30").all()).results; }

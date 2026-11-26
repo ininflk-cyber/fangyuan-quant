@@ -59,10 +59,17 @@ export default defineConfig(async ({ command }) => {
       cloudflare({
         viteEnvironment: { name: "rsc", childEnvironments: ["ssr"] },
         inspectorPort: false,
+        ...(command === "serve" && process.env.QUANT_LOCAL_STATE
+          ? { persistState: { path: process.env.QUANT_LOCAL_STATE } }
+          : {}),
         config: {
           ...localBindingConfig,
           ...(command === "serve"
             ? {
+                ...(process.env.QUANT_RESEARCH_URL && process.env.QUANT_RESEARCH_TOKEN
+                  ? { vars: { QUANT_RESEARCH_URL: process.env.QUANT_RESEARCH_URL,
+                              QUANT_RESEARCH_TOKEN: process.env.QUANT_RESEARCH_TOKEN } }
+                  : {}),
                 services: [
                   {
                     binding: "CONNECTORS",

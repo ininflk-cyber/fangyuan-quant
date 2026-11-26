@@ -1,0 +1,67 @@
+.research-stack {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+
+.research-stack > .panel { min-width: 0; }
+.research-form { padding: 18px 22px 20px; }
+.research-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 165px), 1fr));
+  gap: 15px;
+}
+.research-fields .field:first-child,
+.research-fields .field:nth-child(2) { grid-column: span 2; }
+.research-launch,
+.research-tools,
+.research-pages {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.research-launch { margin-top: 18px; }
+.research-launch p {
+  flex: 1;
+  min-width: min(300px, 100%);
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.7;
+  color: #566878;
+}
+.research-launch strong { margin-right: 7px; color: #293c4b; }
+.research-metrics {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin: 0 22px;
+  border-bottom: 1px solid var(--line);
+  padding: 10px 0 17px;
+}
+.research-metrics .metric { padding: 8px 12px; }
+.research-tools { padding: 12px 22px; }
+.research-tools .field { min-width: min(215px, 100%); }
+.research-pages { gap: 8px; font-size: 11px; color: #566878; }
+.research-pages button { min-width: 30px; padding-inline: 6px; }
+.research-note { padding: 0 22px 16px; color: #495f6e; font-size: 12px; line-height: 1.85; }
+.research-note p:first-child { margin-top: 0; }
+.research-note ul { margin-top: 0; padding-left: 18px; }
+.research-note summary { cursor: pointer; color: var(--accent); }
+.research-note dl { overflow-wrap: anywhere; }
+.research-note dd { margin: 0 0 7px; color: #687989; }
+.research-message { padding: 12px 22px; }
+.research-progress, .research-alert { margin: 0; }
+.multi-table { max-height: 470px; overflow: auto; }
+.multi-table th { position: sticky; top: 0; z-index: 1; background: #f7f9fb; }
+.multi-table td { font-variant-numeric: tabular-nums; }
+.multi-table td.research-reason { min-width: 250px; max-width: 380px; white-space: normal; line-height: 1.55; }
+
+@media (max-width: 900px) {
+  .research-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 640px) {
+  .research-fields .field:first-child, .research-fields .field:nth-child(2) { grid-column: 1 / -1; }
+  .research-form, .research-note, .research-tools { padding-inline: 14px; }
+  .research-metrics { margin-inline: 12px; }
+}

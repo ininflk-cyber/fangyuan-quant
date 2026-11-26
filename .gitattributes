@@ -1,0 +1,5 @@
+# Research versions are content hashes. Preserve archived bytes on every OS.
+research/lessons/** -text
+research/portfolio-data/** -text
+research/portfolio-protocol.json -text
+lib/market-calendar.json -text

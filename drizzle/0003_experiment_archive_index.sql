@@ -1,0 +1,1 @@
+CREATE INDEX `experiments_owner_created_id` ON `experiments` (`owner_id`,`created_at`,`id`);

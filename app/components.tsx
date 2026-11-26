@@ -27,7 +27,36 @@ export function CandleChart({data}:{data:any[]}) {
  const y=(v:number)=>top+(max-v)/range*plotHeight,step=(width-left-right)/rows.length,x=(i:number)=>left+step*(i+.5),volMax=Math.max(1,...rows.map(d=>d.volume));const selected=hover===null?null:rows[hover];
  return <div className="candle" ref={container}><svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label="后复权日线蜡烛图和成交量" onMouseLeave={()=>setHover(null)}>{[0,1,2,3,4].map(i=>{const value=max-range*i/4;return <g key={i}><line x1={left} x2={width-right} y1={y(value)} y2={y(value)} stroke="#edf1f4"/><text x={left-10} y={y(value)+3} textAnchor="end" fill="#9eabb7" fontSize={10}>{num(value,0)}</text></g>;})}{rows.map((d,i)=>{const color=d.close>=d.open?"#d97373":"#43a38b";return <g key={d.date} onMouseMove={()=>setHover(i)}><rect x={x(i)-step/2} y={top} width={step} height={height-top-bottom} fill="transparent"/><line x1={x(i)} x2={x(i)} y1={y(d.high)} y2={y(d.low)} stroke={color}/><rect x={x(i)-step*.29} y={y(Math.max(d.open,d.close))} width={Math.max(1,step*.58)} height={Math.max(.8,Math.abs(y(d.open)-y(d.close)))} fill={color}/><rect x={x(i)-step*.29} y={height-bottom-d.volume/volMax*volHeight} width={Math.max(1,step*.58)} height={d.volume/volMax*volHeight} fill={color} opacity={.35}/>{i%Math.max(1,Math.floor(rows.length/6))===0&&<text x={x(i)} y={height-20} textAnchor="middle" fontSize={10} fill="#9eabb7">{d.date.slice(5)}</text>}</g>;})}<polyline points={rows.map((d,i)=>d.ma20==null?"":`${x(i)},${y(d.ma20)}`).filter(Boolean).join(" ")} fill="none" stroke="#c4a765" strokeWidth={1.1}/>{hover!==null&&<line x1={x(hover)} x2={x(hover)} y1={top} y2={height-bottom} stroke="#7b9c95" strokeDasharray="3 3"/>}<text x={left} y={height-bottom-volHeight+8} fill="#a4afb7" fontSize={9}>成交量（源口径）</text></svg>{selected&&<div className="candle-tooltip">{selected.date}　开 {num(selected.open)}　高 {num(selected.high)}　低 {num(selected.low)}　收 {num(selected.close)}</div>}</div>;
 }
-export function EquityChart({data,drawdown=false}:{data:any[];drawdown?:boolean}) {return <div className="chart large"><ResponsiveContainer width="100%" height="100%"><AreaChart data={data} margin={{top:15,right:20,left:5,bottom:3}}><defs><linearGradient id="equityFade" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor={drawdown?"#d49a8e":"#5aac94"} stopOpacity={.14}/><stop offset="100%" stopColor="#fff" stopOpacity={0}/></linearGradient></defs><CartesianGrid vertical={false} stroke="#edf1f4"/><XAxis dataKey="date" {...axis} tickFormatter={v=>String(v).slice(2)}/><YAxis {...axis} width={54} domain={drawdown?[0,"auto"]:["auto","auto"]} tickFormatter={v=>drawdown?pct(v,0):num(v,2)}/><Tooltip content={<Tip percentage={drawdown}/>}/>{drawdown?<Area dataKey="drawdown" name="历史峰值回撤" stroke="#c38c80" fill="url(#equityFade)" strokeWidth={1.6} isAnimationActive={false}/>:<><ReferenceLine y={1} stroke="#dce5e5" strokeDasharray="3 3"/><Area dataKey="benchmark" name="买入持有净值" stroke="#9cacc3" strokeWidth={1.4} fill="transparent" isAnimationActive={false}/><Area dataKey="strategy" name="策略净值" stroke="#2e9b80" fill="url(#equityFade)" strokeWidth={1.9} isAnimationActive={false}/></>}</AreaChart></ResponsiveContainer></div>;}
+export function EquityChart({ data, drawdown = false, benchmarkLabel = "买入持有净值" }: {
+  data: { date: string; strategy?: number | null; benchmark?: number | null; drawdown?: number | null }[];
+  drawdown?: boolean;
+  benchmarkLabel?: string;
+}) {
+  return <div className="chart large">
+    <ResponsiveContainer width="100%" height="100%" initialDimension={{ width: 800, height: 300 }}>
+      <AreaChart data={data} margin={{ top: 15, right: 20, left: 5, bottom: 3 }}>
+        <defs>
+          <linearGradient id="equityFade" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor={drawdown ? "#d49a8e" : "#5aac94"} stopOpacity={.14}/>
+            <stop offset="100%" stopColor="#fff" stopOpacity={0}/>
+          </linearGradient>
+        </defs>
+        <CartesianGrid vertical={false} stroke="#edf1f4"/>
+        <XAxis dataKey="date" {...axis} tickFormatter={v => String(v).slice(2)}/>
+        <YAxis {...axis} width={54} domain={drawdown ? [0,"auto"] : ["auto","auto"]}
+          tickFormatter={v => drawdown ? pct(v,0) : num(v,2)}/>
+        <Tooltip content={<Tip percentage={drawdown}/>}/>
+        {drawdown
+          ? <Area dataKey="drawdown" name="历史峰值回撤" stroke="#c38c80" fill="url(#equityFade)" strokeWidth={1.6} isAnimationActive={false}/>
+          : <>
+            <ReferenceLine y={1} stroke="#dce5e5" strokeDasharray="3 3"/>
+            <Area dataKey="benchmark" name={benchmarkLabel} stroke="#9cacc3" strokeWidth={1.4} fill="transparent" isAnimationActive={false}/>
+            <Area dataKey="strategy" name="策略净值" stroke="#2e9b80" fill="url(#equityFade)" strokeWidth={1.9} isAnimationActive={false}/>
+          </>}
+      </AreaChart>
+    </ResponsiveContainer>
+  </div>;
+}
 export function PredictionChart({data}:{data:any[]}) {return <div className="chart"><ResponsiveContainer width="100%" height="100%"><LineChart data={data.filter((_,i)=>i%Math.max(1,Math.floor(data.length/220))===0)} margin={{top:12,right:16,left:5,bottom:3}}><CartesianGrid stroke="#edf1f4" vertical={false}/><XAxis dataKey="date" {...axis} tickFormatter={v=>String(v).slice(2)}/><YAxis {...axis} width={50} tickFormatter={v=>pct(v,0)}/><Tooltip content={<Tip percentage/>}/><ReferenceLine y={0} stroke="#dce5e5"/><Line dataKey="actual" name="实际持有期收益" stroke="#b2c0ce" strokeWidth={1.1} dot={false} isAnimationActive={false}/><Line dataKey="predicted" name="模型预测收益" stroke="#399e84" dot={false} strokeWidth={1.4} isAnimationActive={false}/></LineChart></ResponsiveContainer></div>;}
 export function SignalChart({bars,result}:{bars:any[];result:any}) {
  const cfg=result.config;const from=bars.findIndex(b=>b.date>=result.start),to=bars.findLastIndex(b=>b.date<=result.end);const raw=bars.slice(Math.max(0,from),to+1);

@@ -1,0 +1,82 @@
+[
+  {
+    "id": "trend", "name": "时序趋势 CTA", "symbol": "CTA-TS",
+    "description": "各商品与自己的历史比较。按昨日可用的结算和成交量选择真实月份合约，下一交易日整手开盘成交。",
+    "coverage": "上期所与郑商所 · 34 个商品，日线 2016-01-04 至 2026-10-30。2016 年用于预热。",
+    "minStart": "2017-01-03", "start": "2024-01-01", "end": "2026-10-30",
+    "versions": [
+      {"id":"baseline","name":"60 日时序趋势","state":"冻结基线"},
+      {"id":"multiscale","name":"多周期趋势","state":"原候选 · 未选中"},
+      {"id":"buffer","name":"多周期趋势与调仓缓冲","state":"原候选 · 未选中"},
+      {"id":"trend-strength","name":"多周期趋势与路径效率","state":"因子实验 · 历史复用"},
+      {"id":"liquidity","name":"成交量与持仓量过滤","state":"因子实验 · 历史复用"}
+    ],
+    "parameters": [
+      {"id":"bps","label":"单边综合成本（基点）","value":3,"min":0,"max":30,"step":0.5},
+      {"id":"delay","label":"信号额外延迟（交易日）","value":0,"min":0,"max":3,"step":1},
+      {"id":"blocks","label":"保守封板代理","value":0,"min":0,"max":1,"step":1,"choices":[0,1],"choiceLabels":["关闭","启用"]}
+    ]
+  },
+  {
+    "id": "cross", "name": "截面多空 CTA", "symbol": "CTA-CS",
+    "description": "同一时点在板块内排序，做多相对强势品种、做空相对弱势品种。品种不足的板块留空。",
+    "coverage": "上期所与郑商所 · 34 个商品，日线 2016-01-04 至 2026-10-30。2016 年用于预热。",
+    "minStart": "2017-01-03", "start": "2024-01-01", "end": "2026-10-30",
+    "versions": [
+      {"id":"baseline","name":"60 日截面动量","state":"冻结基线"},
+      {"id":"multiscale","name":"多周期截面动量","state":"原候选 · 未选中"},
+      {"id":"carry","name":"动量加期限结构","state":"原候选 · 未选中"},
+      {"id":"curve","name":"纯期限结构","state":"原候选 · 未选中"},
+      {"id":"carry-confirm","name":"期限结构与动量同向","state":"因子实验 · 历史复用"},
+      {"id":"sector-relative","name":"板块内多周期强弱","state":"因子实验 · 历史复用"}
+    ],
+    "parameters": [
+      {"id":"bps","label":"单边综合成本（基点）","value":3,"min":0,"max":30,"step":0.5},
+      {"id":"delay","label":"信号额外延迟（交易日）","value":0,"min":0,"max":3,"step":1},
+      {"id":"blocks","label":"保守封板代理","value":0,"min":0,"max":1,"step":1,"choices":[0,1],"choiceLabels":["关闭","启用"]}
+    ]
+  },
+  {
+    "id": "options", "name": "铜期权波动率", "symbol": "CU-OPT",
+    "description": "卖出同到期平值看涨与看跌，买入两翼保护。用上一日四腿 Delta 计算当日期货对冲手数。",
+    "coverage": "上期所铜期权与铜期货日线 · 保存区间 2022-01 至 2026-10-30，2022 年初用于预热。",
+    "minStart": "2022-04-01", "start": "2025-01-01", "end": "2026-10-30",
+    "versions": [
+      {"id":"baseline","name":"持续卖方四腿保护","state":"原对照 · 逐腿账本"},
+      {"id":"filtered","name":"波动差筛选四腿保护","state":"原候选 · 逐腿账本"}
+    ],
+    "parameters": [
+      {"id":"feeMultiplier","label":"期权及期货费用倍数","value":1,"min":0,"max":5,"step":0.1},
+      {"id":"edge","label":"最低波动差（百分点）","value":3,"min":0,"max":25,"step":0.5,"versions":["filtered"]},
+      {"id":"volGate","label":"预测波动上限（%）","value":40,"min":5,"max":100,"step":1,"versions":["filtered"]}
+    ]
+  },
+  {
+    "id": "macro", "name": "宏观多资产配置", "symbol": "ETF",
+    "description": "配置沪深三百、国债、黄金和豆粕四只 ETF。宏观价格代理由 ETF 历史相对涨跌估计。",
+    "coverage": "四只境内 ETF 复权日线，最晚覆盖至 2026-10-30。四支同时有开收盘价才估值。",
+    "minStart": "2021-01-01", "start": "2025-01-01", "end": "2026-10-30",
+    "versions": [
+      {"id":"baseline","name":"ETF 等权","state":"原基准"},
+      {"id":"parity","name":"风险平价","state":"原对照"},
+      {"id":"proxy","name":"宏观价格代理加趋势","state":"原候选"}
+    ],
+    "parameters": [
+      {"id":"bps","label":"单边综合成本（基点）","value":10,"min":0,"max":50,"step":0.5}
+    ]
+  },
+  {
+    "id": "blend", "name": "多策略复合配置", "symbol": "MULTI",
+    "description": "先各自回测趋势、ETF 和期权，再在共同估值日按子策略净值份额配置，余量留作现金。",
+    "coverage": "2025-01 至 2026-10-30。以三个子策略共同估值日为准，期货子策略从 2024 年连续运行。",
+    "minStart": "2025-01-01", "start": "2025-01-01", "end": "2026-10-30",
+    "versions": [
+      {"id":"baseline","name":"固定三等分","state":"原基准"},
+      {"id":"budget","name":"风险预算及期权限额","state":"原候选"}
+    ],
+    "parameters": [
+      {"id":"bps","label":"单边外层费用（基点）","value":5,"min":0,"max":50,"step":0.5},
+      {"id":"optionCap","label":"期权子策略目标上限（%）","value":15,"min":0,"max":50,"step":1,"versions":["budget"]}
+    ]
+  }
+]
